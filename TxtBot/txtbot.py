@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 import uuid
 from typing import Optional
 
@@ -38,6 +37,21 @@ TOP_K = txtbot_config.TOP_K
 
 
 from TxtBot.pdf_ingest import extract_text_from_pdf
+
+_SUPPORTED_TEXT_EXTS = {
+    ".html",
+    ".htm",
+    ".json",
+    ".py",
+    ".md",
+    ".txt",
+    ".yaml",
+    ".yml",
+    ".csv",
+    ".xml",
+    ".js",
+    ".ts",
+}
 
 
 
@@ -90,21 +104,41 @@ class TxtBot:
             return f"Path not found: {path}"
 
         if os.path.isfile(path):
-            if not path.lower().endswith(".pdf"):
-                return "Only .pdf files are supported by TxtBot ingest."
-            return self._ingest_one_pdf(path)
+            return self._ingest_one_file(path)
 
         if os.path.isdir(path):
             count = 0
             for root, _, files in os.walk(path):
                 for f in files:
-                    if f.lower().endswith(".pdf"):
-                        fp = os.path.join(root, f)
-                        self._ingest_one_pdf(fp)
+                    fp = os.path.join(root, f)
+                    if self._is_supported_ingest_file(fp):
+                        self._ingest_one_file(fp)
                         count += 1
-            return f"Ingested {count} PDFs."
+            return f"Ingested {count} supported files."
 
         return f"Unsupported path: {path}"
+
+    def _is_supported_ingest_file(self, filepath: str) -> bool:
+        ext = os.path.splitext(filepath)[1].lower()
+        return ext == ".pdf" or ext in _SUPPORTED_TEXT_EXTS
+
+    def _read_text_file(self, filepath: str) -> str:
+        for enc in ("utf-8", "utf-16", "latin-1"):
+            try:
+                with open(filepath, "r", encoding=enc) as f:
+                    return f.read()
+            except UnicodeError:
+                continue
+        with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
+            return f.read()
+
+    def _ingest_one_file(self, filepath: str) -> str:
+        ext = os.path.splitext(filepath)[1].lower()
+        if ext == ".pdf":
+            return self._ingest_one_pdf(filepath)
+        if ext in _SUPPORTED_TEXT_EXTS:
+            return self._ingest_one_text_file(filepath)
+        return f"Unsupported file type: {filepath}"
 
     def _ingest_one_pdf(self, pdf_path: str) -> str:
         try:
@@ -115,6 +149,16 @@ class TxtBot:
             return f"Ingested: {pdf_path}"
         except Exception as e:
             return f"Error ingesting {pdf_path}: {e}"
+
+    def _ingest_one_text_file(self, file_path: str) -> str:
+        try:
+            text = self._read_text_file(file_path)
+            if not text.strip():
+                return f"No text extracted from: {file_path}"
+            self.store.add_document(text, file_path)
+            return f"Ingested: {file_path}"
+        except Exception as e:
+            return f"Error ingesting {file_path}: {e}"
 
     def ask(self, question: str) -> str:
         # Retrieve relevant chunks (grounding)
@@ -147,8 +191,10 @@ def print_help():
         """
 TxtBot commands:
   /help
-  /ingest <path>        Ingest a PDF file or a directory of PDFs
-  /ask <question>       Ask a question about the ingested PDFs
+  /ingest <path>        Ingest supported files from file/folder:
+                        .pdf, .html, .htm, .json, .py, .md, .txt,
+                        .yaml, .yml, .csv, .xml, .js, .ts
+  /ask <question>       Ask a question about the ingested files
   /status               Show ingestion stats
   /clear                Clear stored document chunks
   /quit                 Exit
@@ -159,7 +205,7 @@ Tip: If you type without /, it is treated as /ask.
 
 
 def main():
-    print("=== TxtBot (PDF review + Q&A) ===")
+    print("=== TxtBot (Document review + Q&A) ===")
     bot = TxtBot()
     print_help()
 

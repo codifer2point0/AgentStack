@@ -182,6 +182,10 @@ def route_message(text: str) -> str:
         from agents.specialty_tools_code_agent import CodeToolsAgent
         return _run_with_meta("CodeToolsAgent", "explicit:code_tools", lambda: CodeToolsAgent().run(t))
 
+    if tl.startswith("/build"):
+        from agents.specialty_build_agent import BuildAgent
+        return _run_with_meta("BuildAgent", "explicit:build", lambda: BuildAgent().run(t))
+
     # 2) Heuristic intent routing (ordered from specific tools to broader coding)
     if _looks_like_pdf_task(t):
         from agents.specialty_txtbot_agent import TxtBotAgent

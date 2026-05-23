@@ -98,3 +98,24 @@ def test_route_ambiguous_prefers_explicit_web(monkeypatch):
 
     out = manager.route_message("/web_search debug traceback fix")
     assert out == "web-ok"
+
+
+def test_route_build_explicit_goes_build_agent(monkeypatch):
+    class FakeBuildAgent:
+        def run(self, text: str) -> str:
+            return "build-ok"
+
+    import agents.specialty_build_agent as bmod
+    monkeypatch.setattr(bmod, "BuildAgent", FakeBuildAgent)
+
+    out = manager.route_message("/build implement auth with tests")
+    assert out == "build-ok"
+
+
+def test_route_build_agent_returns_envelope_for_missing_goal():
+    from agents.specialty_build_agent import BuildAgent
+
+    out = BuildAgent().run("/build")
+    assert '"agent": "BuildAgent"' in out
+    assert '"ok": false' in out
+    assert '"kind": "missing_goal"' in out
