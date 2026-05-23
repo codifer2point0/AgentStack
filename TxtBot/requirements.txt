@@ -1,0 +1,6 @@
+requests
+pymupdf
+pytesseract
+Pillow
+pdf2image
+

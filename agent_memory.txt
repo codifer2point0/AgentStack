@@ -1,0 +1,230 @@
+=== SHORT TERM ===
+assistant: **Fundamentals of Cyber Security**
+user: can you inspect these files for vulnerabilites? C:\Users\codys\projects\daytrade2
+user: enable rag
+user: how can i improve my daytrade2 project?
+user: code_explain "C:\Users\codys\projects\mailsafe\scripts\build.js"
+user: hello, are you there?
+user: hello
+assistant: 
+assistant: 
+user: hello, are you there?
+user: hello, are you there?
+assistant: Hello! I’m here and ready to help. How can I assist you today?
+assistant: Hello! I’m here and ready to help. How can I assist you today?
+user: improve my system prompt: SYSTEM_PROMPT = """
+user: You are an AI assistant with access to various tools.
+user: write a strong system prompt for a chat assistant with persistent memory
+user: hello, are you there?
+user: what can you tell me about a john deere 210?
+assistant: 
+assistant: 
+
+=== LONG TERM ===
+[general]
+hello, are you there?
+hello, are you there?
+hi, what is your name?
+hello, are you there?
+that is not what i need from you today. what is your name?
+your name is alex, and you are a friendly AI Assistant
+inspect my code const fs = require("fs");
+const path = require("path");
+const { spawn } = require("child_process");
+hello, what is your name?
+read my code and recommend improvements
+hello, what is your name?
+ments
+hello, what is your name?
+can you inspect my MailSafe app and recommend code improvements?
+hello, what is your name?
+hello, Alex, are you there?
+hello, alex, are you there?
+hi, my name is cody
+do you know your name?
+hello, what is your name?
+hello, are you there?
+what is your name?
+hello, are you there?
+what is your name?
+hello, are you there?
+what is your name?
+hello, are you there?
+hello, are you there?
+what is the capitol of japan?
+what is the capital of Japan?
+hello, are you there?
+hello, are you there? what is your name?
+Say OK in one word.
+hello, are you there?
+what is your name?
+can you launch codex?
+yes, how can i give you access to tools like that?
+are you able to read scanned PDFs and remember the data?
+hello, are you there?
+hello.
+what is your name?
+hello, are you there?
+can you explain to me the fundamentals of cyber security?
+enable rag
+hello, are you there?
+hello
+hello, are you there?
+hello, are you there?
+improve my system prompt: SYSTEM_PROMPT = """
+You are an AI assistant with access to various tools.
+write a strong system prompt for a chat assistant with persistent memory
+
+hello, are you there?
+what can you tell me about a john deere 210?
+
+[projects]
+"setattr": setattr,
+                "input": input,
+                "open": open,
+                "math": math,
+                "json": json,
+                "re": re,
+            },
+            "math": math,
+            "json": json,
+            "re": re,
+        }
+        with redirect_stdout(output), redirect_stderr(output):
+            exec(code, restricted_globals)
+        result = output.getvalue()
+        return result if result else "Code executed successfully (no output)"
+    except Exception as e:
+        return f"Error executing code: {str(e)}"
+@tool(name="weather", description="Get current weather for a location")
+def weather(location: str) -> str:
+    """Get weather information for a location"""
+    try:
+        # Using wttr.in (free, no API key required)
+        url = f"https://wttr.in/{location}?format=j1"
+        response = requests.get(url, timeout=10)
+        if response.status_code != 200:
+            return f"Weather service unavailable"
+        data = response.json()
+        current = data.get("current_condition", [{}])[0]
+        if not current:
+            return "Could not fetch weather data"
+        temp = current.get("temp_C", "N/A")
+        condition = current.get("weatherDesc", [{}])[0].get("value", "Unknown")
+        humidity = current.get("humidity", "N/A")
+        wind = current.get("windspeedKmph", "N/A")
+        return f"Weather in {location}:\n- Temperature: {temp}°C\n- Condition: {condition}\n- Humidity: {humidity}%\n- Wind: {wind} km/h"
+    except Exception as e:
+        return f"Weather error: {str(e)}"
+@tool(name="wikipedia", description="Search Wikipedia for information")
+def wikipedia(query: str) -> str:
+    """Search Wikipedia for information"""
+    try:
+        url = "https://en.wikipedia.org/w/api.php"
+        params = {
+            "action": "query",
+            "list": "search",
+            "srsearch": query,
+            "format": "json",
+            "srlimit": 5
+        }
+        response = requests.get(url, params=params, timeout=10)
+        data = response.json()
+        results = data.get("query", {}).get("search", [])
+        if not results:
+            return "No Wikipedia results found"
+        output = []
+        for result in results:
+            title = result.get("title", "")
+            snippet = result.get("snippet", "").replace("<", "").replace(">", "")
+            output.append(f"- {title}: {snippet[:100]}...")
+        return "\n".join(output)
+    except Exception as e:
+        return f"Wikipedia error: {str(e)}"
+from tools_market import market_quote, ipo_calendar, market_news
+TOOL_REGISTRY = {
+    "market_quote": market_quote,
+    "ipo_calendar": ipo_calendar,
+    "market_news": market_news,
+    # ... your other tools
+   # "web_search": web_search,
+    #"url_scrape": url_scrape,
+    "calculator": calculator,
+    "file_read": file_read,
+    "file_write": file_write,
+    "file_list": file_list,
+    #"run_code": run_code,
+   # "weather": weather,
+    "wikipedia": wikipedia,
+}
+def execute_tool(tool_name: str, args: Dict) -> str:
+    """Execute a tool by name with arguments"""
+    if tool_name not in TOOL_REGISTRY:
+        return f"Error: Unknown tool '{tool_name}'"
+    tool_func = TOOL_REGISTRY[tool_name]
+    try:
+        result = execute_with_cache(tool_func, tool_name, args)
+        return result
+    except Exception as e:
+        return f"Tool execution error: {str(e)}"
+def get_available_tools() -> str:
+    """Get list of available tools and their descriptions"""
+    tools = []
+    for name, func in TOOL_REGISTRY.items():
+        desc = getattr(func, "_tool_description", "No description")
+        tools.append(f"- {name}: {desc}")
+    return "\n".join(tools)
+import requests
+import os
+FINNHUB_API_KEY = os.getenv("FINNHUB_API_KEY")
+def market_quote(args):
+    symbol = args.get("symbol")
+    if not symbol:
+        return "Error: missing symbol"
+    url = f"https://finnhub.io/api/v1/quote?symbol={symbol}&token={FINNHUB_API_KEY}"
+    r = requests.get(url).json()
+    return f"""
+Symbol: {symbol}
+Current Price: {r.get('c')}
+Open: {r.get('o')}
+High: {r.get('h')}
+Low: {r.get('l')}
+Previous Close: {r.get('pc')}
+"""
+def ipo_calendar(args):
+    url = f"https://finnhub.io/api/v1/calendar/ipo?token={FINNHUB_API_KEY}"
+    r = requests.get(url).json()
+    entries = r.get("ipoCalendar", [])
+    if not entries:
+        return "No IPO data available."
+    out = []
+    for ipo in entries[:10]:
+        out.append(f"{ipo['date']}: {ipo['name']} ({ipo['exchange']}) — {ipo['price']}")
+    return "\n".join(out)
+def market_news(args):
+    symbol = args.get("symbol", "general")
+    url = f"https://finnhub.io/api/v1/news?category={symbol}&token={FINNHUB_API_KEY}"
+    r = requests.get(url).json()
+    headlines = [f"- {item['headline']}" for item in r[:10]]
+    return "\n".join(headlines)
+how can i improve my daytrade2 project?
+code_explain "C:\Users\codys\projects\mailsafe\scripts\build.js"
+
+[preferences]
+what are some peoples favorite foods?
+what is Darius Kim's favorite food?
+what is your favorite color?
+my favorite color is blue
+
+[technical]
+your name is alex and you are a helpful AI assistant
+i need help with my code
+hello, your name is Alex, you are a helpful AI agent
+
+[errors]
+great. now, can you help me inspect my MailSafe app and correct errors?
+great. now, can you help me inspect my MailSafe app and correct errors?
+
+[other]
+=== SEMANTIC MEMORY ===
+

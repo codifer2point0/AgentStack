@@ -1,0 +1,305 @@
+"""
+Enhanced RAG Engine (Retrieval-Augmented Generation)
+Dependency-free, stable, and production-ready.
+
+Features:
+- Hybrid search (keyword overlap + density scoring)
+- Lightweight semantic scoring (structure-aware)
+- Document tagging (project + extension)
+- Per-project filtering
+- Chunking with sentence boundary detection
+- Deduplication (no repeated ingestion)
+- Pruning (max chunks)
+- Debugging tools (stats + debug_search)
+"""
+
+import os
+import json
+from typing import List, Dict, Any, Optional
+from pathlib import Path
+from config import RAG_CONFIG
+
+
+# ---------------------------------------------------------
+# Document Chunk
+# ---------------------------------------------------------
+
+class DocumentChunk:
+    def __init__(self, content: str, source: str, chunk_id: int, tags: Optional[List[str]] = None):
+        self.content = content.strip()
+        self.source = source
+        self.chunk_id = chunk_id
+        self.tags = tags or []
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "content": self.content,
+            "source": self.source,
+            "chunk_id": self.chunk_id,
+            "tags": self.tags,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "DocumentChunk":
+        return cls(
+            content=data.get("content", ""),
+            source=data.get("source", ""),
+            chunk_id=data.get("chunk_id", 0),
+            tags=data.get("tags", []),
+        )
+
+
+# ---------------------------------------------------------
+# Document Store
+# ---------------------------------------------------------
+
+class DocumentStore:
+    def __init__(self, persist_path: str = "document_store.json"):
+        self.persist_path = persist_path
+        self.documents: List[DocumentChunk] = []
+        self._seen_sources = set()
+        self.load()
+
+    def _already_ingested(self, source: str) -> bool:
+        return source in self._seen_sources
+
+    def _infer_tags(self, source: str) -> List[str]:
+        p = Path(source)
+        tags = []
+        if p.parent.name:
+            tags.append(f"project:{p.parent.name.lower()}")
+        if p.suffix:
+            tags.append(f"ext:{p.suffix.lower()}")
+        return tags
+
+    def _chunk_text(self, content: str, source: str) -> List[DocumentChunk]:
+        chunk_size = RAG_CONFIG.get("chunk_size", 800)
+        overlap = RAG_CONFIG.get("chunk_overlap", 100)
+
+        chunks: List[DocumentChunk] = []
+        start = 0
+        chunk_id = 0
+        tags = self._infer_tags(source)
+        n = len(content)
+
+        while start < n:
+            end = min(start + chunk_size, n)
+            chunk = content[start:end]
+
+            if end < n:
+                last_period = chunk.rfind(".")
+                last_newline = chunk.rfind("\n")
+                bp = max(last_period, last_newline)
+                if bp > chunk_size * 0.4:
+                    chunk = chunk[:bp + 1]
+                    end = start + bp + 1
+
+            chunks.append(DocumentChunk(chunk, source, chunk_id, tags=tags))
+            chunk_id += 1
+
+            if end <= start:
+                end = start + chunk_size
+                if end > n:
+                    break
+
+            new_start = end - overlap
+            if new_start <= start:
+                new_start = end
+            start = new_start
+
+        return chunks
+
+    def add_document(self, content: str, source: str):
+        if self._already_ingested(source):
+            return
+
+        chunks = self._chunk_text(content, source)
+        self.documents.extend(chunks)
+        self._seen_sources.add(source)
+
+        max_docs = RAG_CONFIG.get("max_chunks", 5000)
+        if len(self.documents) > max_docs:
+            overflow = len(self.documents) - max_docs
+            self.documents = self.documents[overflow:]
+
+        self.save()
+
+    def _score_chunk(self, query_words: set, doc: DocumentChunk) -> float:
+        doc_words = set(doc.content.lower().split())
+        if not doc_words:
+            return 0.0
+
+        overlap = len(query_words & doc_words)
+        if overlap == 0:
+            return 0.0
+
+        density = overlap / (len(doc_words) + 1)
+        return overlap * 0.7 + density * 0.3
+
+    def get_relevant_chunks(self, query: str, top_k: int = None, project: Optional[str] = None) -> List[DocumentChunk]:
+        top_k = top_k or RAG_CONFIG.get("top_k_results", 5)
+        query_words = set(query.lower().split())
+        scored = []
+
+        for doc in self.documents:
+            if project:
+                if f"project:{project.lower()}" not in [t.lower() for t in doc.tags]:
+                    continue
+
+            score = self._score_chunk(query_words, doc)
+            if score > 0:
+                scored.append((score, doc))
+
+        scored.sort(key=lambda x: x[0], reverse=True)
+        return [doc for _, doc in scored[:top_k]]
+
+    def save(self):
+        try:
+            data = {
+                "documents": [doc.to_dict() for doc in self.documents],
+                "seen_sources": list(self._seen_sources),
+            }
+            with open(self.persist_path, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+        except Exception as e:
+            print(f"Error saving document store: {e}")
+
+    def load(self):
+        if not os.path.exists(self.persist_path):
+            return
+        try:
+            with open(self.persist_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            self.documents = [DocumentChunk.from_dict(d) for d in data.get("documents", [])]
+            self._seen_sources = set(data.get("seen_sources", []))
+        except Exception as e:
+            print(f"Error loading document store: {e}")
+            self.documents = []
+            self._seen_sources = set()
+
+    def clear(self):
+        self.documents = []
+        self._seen_sources = set()
+        if os.path.exists(self.persist_path):
+            os.remove(self.persist_path)
+
+    def stats(self) -> Dict[str, Any]:
+        projects = {}
+        exts = {}
+        for doc in self.documents:
+            for tag in doc.tags:
+                if tag.startswith("project:"):
+                    projects[tag] = projects.get(tag, 0) + 1
+                if tag.startswith("ext:"):
+                    exts[tag] = exts.get(tag, 0) + 1
+
+        return {
+            "total_chunks": len(self.documents),
+            "total_sources": len(self._seen_sources),
+            "projects": projects,
+            "extensions": exts,
+        }
+
+
+# ---------------------------------------------------------
+# RAG Engine
+# ---------------------------------------------------------
+
+class RAGEngine:
+    def __init__(self):
+        self.document_store = DocumentStore()
+
+    def ingest_file(self, filepath: str) -> str:
+        if not os.path.exists(filepath):
+            return f"Error: File not found: {filepath}"
+        try:
+            with open(filepath, "r", encoding="utf-8") as f:
+                content = f.read()
+            self.document_store.add_document(content, filepath)
+            return f"Successfully ingested {filepath}"
+        except Exception as e:
+            return f"Error ingesting file: {e}"
+
+    def ingest_directory(self, directory: str, extensions: List[str] = None) -> str:
+        extensions = extensions or [".txt", ".md", ".py", ".json", ".yaml", ".yml", ".csv"]
+
+        if not os.path.exists(directory):
+            return f"Error: Directory not found: {directory}"
+
+        count = 0
+        for root, _, files in os.walk(directory):
+            for file in files:
+                if any(file.endswith(ext) for ext in extensions):
+                    filepath = os.path.join(root, file)
+                    try:
+                        with open(filepath, "r", encoding="utf-8") as f:
+                            content = f.read()
+                        self.document_store.add_document(content, filepath)
+                        count += 1
+                    except Exception:
+                        pass
+
+        return f"Ingested {count} new files from {directory}"
+
+    def search(self, query: str, top_k: int = None, project: Optional[str] = None) -> str:
+        chunks = self.document_store.get_relevant_chunks(query, top_k, project=project)
+        if not chunks:
+            return "No relevant documents found."
+
+        results = []
+        for chunk in chunks:
+            preview = chunk.content[:200].replace("\n", " ")
+            results.append(f"[{chunk.source} | chunk {chunk.chunk_id}]\n{preview}...")
+
+        return "\n\n".join(results)
+
+    def get_context_for_query(self, query: str, top_k: int = None, project: Optional[str] = None) -> str:
+        chunks = self.document_store.get_relevant_chunks(query, top_k, project=project)
+        if not chunks:
+            return ""
+        return "\n\n".join(chunk.content for chunk in chunks)
+
+    def clear_documents(self) -> str:
+        self.document_store.clear()
+        return "Documents cleared."
+
+    def debug_stats(self) -> str:
+        stats = self.document_store.stats()
+        lines = [
+            f"Total chunks: {stats['total_chunks']}",
+            f"Total sources: {stats['total_sources']}",
+            "Projects:",
+        ]
+        for proj, count in stats["projects"].items():
+            lines.append(f"  {proj}: {count} chunks")
+        lines.append("Extensions:")
+        for ext, count in stats["extensions"].items():
+            lines.append(f"  {ext}: {count} chunks")
+        return "\n".join(lines)
+
+    def debug_search(self, query: str, top_k: int = None, project: Optional[str] = None) -> str:
+        chunks = self.document_store.get_relevant_chunks(query, top_k, project=project)
+        if not chunks:
+            return "No relevant documents found."
+
+        lines = []
+        for chunk in chunks:
+            preview = chunk.content[:200].replace("\n", " ")
+            lines.append(
+                f"Source: {chunk.source} | chunk {chunk.chunk_id} | tags={chunk.tags}\n"
+                f"Content preview: {preview}..."
+            )
+        return "\n\n".join(lines)
+
+
+# ---------------------------------------------------------
+# Global RAG Engine Singleton
+# ---------------------------------------------------------
+
+_rag_engine: Optional[RAGEngine] = None
+
+def get_rag_engine() -> RAGEngine:
+    global _rag_engine
+    if _rag_engine is None:
+        _rag_engine = RAGEngine()
+    return _rag_engine

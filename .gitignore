@@ -1,0 +1,112 @@
+# -----------------------------
+# Python
+# -----------------------------
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.pdb
+*.egg-info/
+*.egg
+dist/
+build/
+
+# Virtual environments
+venv/
+.env/
+.env.bak/
+.venv/
+*.env
+
+# -----------------------------
+# Sensitive configuration
+# -----------------------------
+# API keys, tokens, secrets
+*.key
+*.pem
+*.crt
+secrets.json
+config.local.json
+*.token
+*.credentials
+*.auth
+
+# Prevent accidental commits of environment variables
+.env
+.env.*
+*.env
+
+# -----------------------------
+# Agent Memory + RAG Storage
+# -----------------------------
+# Your agentic memory persistence (if you enable it later)
+memory.txt
+memory.json
+agent_memory.json
+
+# RAG document store
+document_store.json
+rag_store.json
+rag_cache/
+rag_data/
+
+# Uploaded or ingested documents
+ingest/
+uploads/
+*.pdf
+*.docx
+*.xlsx
+
+# -----------------------------
+# Logs
+# -----------------------------
+logs/
+*.log
+*.out
+*.err
+
+# -----------------------------
+# Cache
+# -----------------------------
+cache/
+__cache__/
+*.cache
+*.tmp
+tmp/
+temp/
+
+# Ollama model cache (if mounted locally)
+ollama/
+ollama_models/
+*.bin
+
+# -----------------------------
+# Docker
+# -----------------------------
+# Docker build artifacts
+*.tar
+*.img
+*.pid
+
+# Docker Compose override files
+docker-compose.override.yml
+
+# -----------------------------
+# OS / Editor Junk
+# -----------------------------
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# -----------------------------
+# Binaries / build artifacts
+# -----------------------------
+*.exe
+*.dll
+*.jar
+*.bin
+*.so
+*.dylib
