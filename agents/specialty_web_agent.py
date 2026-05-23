@@ -35,23 +35,49 @@ from tools import execute_tool
 class WebAgent:
     def run(self, text: str) -> str:
         t = text.strip()
+        tl = t.lower()
 
-        if t.startswith("/web_search"):
+        # Search commands (DuckDuckGo aliases route through existing web_search tool)
+        if tl.startswith("/web_search") or tl.startswith("/ddg") or tl.startswith("/duckduckgo"):
             q = t.split(" ", 1)[1].strip() if " " in t else ""
+            if not q:
+                return "WebAgent error: missing search query. Usage: /web_search <query> (or /ddg <query>)."
             return execute_tool("web_search", {"query": q})
 
-        if t.startswith("/url_scrape"):
+        # Heuristic natural-language duckduckgo intent
+        if "duckduckgo" in tl:
+            import re
+            q = re.sub(r"\b(can you|please|find|search|use|on|via|for|to)\b", " ", t, flags=re.IGNORECASE).strip()
+            q = re.sub(r"\bduckduckgo\b", " ", q, flags=re.IGNORECASE)
+            q = re.sub(r"\s+", " ", q).strip(" .,:;!?")
+            if len(q) < 3:
+                return "WebAgent error: missing search query. Usage: /duckduckgo <query>."
+            return execute_tool("web_search", {"query": q})
+
+        if tl.startswith("/url_scrape"):
             url = t.split(" ", 1)[1].strip() if " " in t else ""
+            if not url:
+                return "WebAgent error: missing URL. Usage: /url_scrape <url>."
             return execute_tool("url_scrape", {"url": url})
 
         # JSON tool calls
         if t.startswith("{") and t.endswith("}"):
-            data: Dict[str, Any] = json.loads(t)
+            try:
+                data: Dict[str, Any] = json.loads(t)
+            except Exception:
+                return "WebAgent error: invalid JSON payload."
             if isinstance(data, dict) and "tool" in data:
-                tool_name = data["tool"]
-                args = data.get("args", {})
-                if tool_name in {"web_search", "url_scrape"}:
-                    return execute_tool(tool_name, args)
+                tool_name = str(data["tool"]).strip().lower()
+                args = data.get("args", {}) or {}
+                if tool_name in {"web_search", "duckduckgo_search"}:
+                    if not args.get("query"):
+                        return "WebAgent error: missing 'query' for web_search."
+                    return execute_tool("web_search", args)
+                if tool_name == "url_scrape":
+                    if not args.get("url"):
+                        return "WebAgent error: missing 'url' for url_scrape."
+                    return execute_tool("url_scrape", args)
+                return f"WebAgent error: unsupported JSON tool '{tool_name}'. Supported: web_search, url_scrape."
 
-        return "WebAgent: unsupported request for web specialty. Use /web_search or /url_scrape." 
+        return "WebAgent: unsupported request for web specialty. Use /web_search, /ddg, /duckduckgo, or /url_scrape."
 

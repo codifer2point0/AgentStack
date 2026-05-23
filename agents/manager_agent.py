@@ -15,7 +15,8 @@ only the specialty agent's final answer.
 import os
 import sys
 import json
-from typing import Optional
+import time
+from typing import Optional, Callable
 
 
 # Ensure repo root is on sys.path
@@ -25,13 +26,19 @@ if _REPO_ROOT not in sys.path:
 
 
 def _looks_like_tool_call(text: str) -> bool:
-    t = text.lower().strip()
-    if t.startswith("/tools"):
+    t = text.strip()
+    tl = t.lower()
+    if tl.startswith("/tools"):
         return True
-    if '"tool"' in t and t.startswith("{"):
+    if tl.startswith("tool:"):
         return True
-    if t.startswith("tool:"):
-        return True
+    # Safer JSON detection: only accept object JSON that includes "tool"
+    if t.startswith("{") and t.endswith("}"):
+        try:
+            data = json.loads(t)
+            return isinstance(data, dict) and "tool" in data
+        except Exception:
+            return False
     return False
 
 
@@ -49,7 +56,20 @@ def _looks_like_code_task(text: str) -> bool:
 
 def _looks_like_web_task(text: str) -> bool:
     t = text.lower()
-    return any(k in t for k in ["web_search", "url_scrape", "/web_search", "/url_scrape", "scrape", "duckduckgo", "bing.com"])
+    return any(
+        k in t
+        for k in [
+            "web_search",
+            "url_scrape",
+            "/web_search",
+            "/url_scrape",
+            "/ddg",
+            "/duckduckgo",
+            "duckduckgo",
+            "scrape",
+            "bing.com",
+        ]
+    )
 
 
 def _looks_like_math_task(text: str) -> bool:
@@ -68,13 +88,13 @@ def _looks_like_file_task(text: str) -> bool:
 
 
 def _looks_like_weather_task(text: str) -> bool:
-    t = text.lower()
-    return any(k in t for k in ["/weather", "weather"])
+    t = text.lower().strip()
+    return t.startswith("/weather") or (" weather " in f" {t} ")
 
 
 def _looks_like_wikipedia_task(text: str) -> bool:
-    t = text.lower()
-    return any(k in t for k in ["/wikipedia", "wikipedia"])
+    t = text.lower().strip()
+    return t.startswith("/wikipedia") or (" wikipedia " in f" {t} ")
 
 
 def _looks_like_code_tools_task(text: str) -> bool:
@@ -83,55 +103,121 @@ def _looks_like_code_tools_task(text: str) -> bool:
 
 
 
+def _emit_routing_debug(meta: dict) -> None:
+    if os.getenv("MANAGER_DEBUG_ROUTING", "0") != "1":
+        return
+    try:
+        print("[ROUTING_DEBUG]", json.dumps(meta, ensure_ascii=False))
+    except Exception:
+        print("[ROUTING_DEBUG]", repr(meta))
+
+
+def _run_with_meta(agent_name: str, rule: str, run_fn: Callable[[], str]) -> str:
+    start = time.perf_counter()
+    timeout_flag = False
+    error = None
+    response = ""
+    try:
+        response = run_fn()
+        return response
+    except Exception as e:
+        error = str(e)
+        raise
+    finally:
+        elapsed_ms = round((time.perf_counter() - start) * 1000.0, 2)
+        s = (response or "").lower()
+        if "timeout" in s:
+            timeout_flag = True
+        _emit_routing_debug(
+            {
+                "agent": agent_name,
+                "rule": rule,
+                "latency_ms": elapsed_ms,
+                "timeout_like": timeout_flag,
+                "error": error,
+            }
+        )
+
+
 def route_message(text: str) -> str:
-    if _looks_like_tool_call(text):
+    """
+    Deterministic low-latency router:
+    1) Explicit command/tool patterns first (highest precision)
+    2) Heuristic intent detection next
+    3) General chat fallback (OllamaChatAgent)
+    """
+    t = text.strip()
+    tl = t.lower()
+
+    # 1) Explicit command/tool patterns first
+    if _looks_like_tool_call(t):
         from agents.specialty_tool_agent import ToolRouterAgent
+        return _run_with_meta("ToolRouterAgent", "explicit:tool_call", lambda: ToolRouterAgent().run(t))
 
-        return ToolRouterAgent().run(text)
-
-    if _looks_like_pdf_task(text):
+    if tl.startswith("/ingest") or tl.startswith("/ask "):
         from agents.specialty_txtbot_agent import TxtBotAgent
+        return _run_with_meta("TxtBotAgent", "explicit:txtbot", lambda: TxtBotAgent().run(t))
 
-        return TxtBotAgent().run(text)
-
-    if _looks_like_code_task(text):
-        from agents.specialty_coding_agent import CodingAgent
-
-        return CodingAgent().run(text)
-
-    if _looks_like_web_task(text):
+    if tl.startswith("/web_search") or tl.startswith("/url_scrape") or tl.startswith("/ddg") or tl.startswith("/duckduckgo"):
         from agents.specialty_web_agent import WebAgent
+        return _run_with_meta("WebAgent", "explicit:web", lambda: WebAgent().run(t))
 
-        return WebAgent().run(text)
-
-    if _looks_like_math_task(text):
+    if tl.startswith("/calculator") or tl.startswith("calculator "):
         from agents.specialty_tools_math_agent import MathAgent
+        return _run_with_meta("MathAgent", "explicit:math", lambda: MathAgent().run(t))
 
-        return MathAgent().run(text)
-
-    if _looks_like_file_task(text):
+    if tl.startswith("/file_read") or tl.startswith("/file_list"):
         from agents.specialty_tools_file_agent import FileAgent
+        return _run_with_meta("FileAgent", "explicit:file", lambda: FileAgent().run(t))
 
-        return FileAgent().run(text)
-
-    if _looks_like_weather_task(text):
+    if tl.startswith("/weather"):
         from agents.specialty_tools_weather_agent import WeatherAgent
+        return _run_with_meta("WeatherAgent", "explicit:weather", lambda: WeatherAgent().run(t))
 
-        return WeatherAgent().run(text)
-
-    if _looks_like_wikipedia_task(text):
+    if tl.startswith("/wikipedia"):
         from agents.specialty_tools_wikipedia_agent import WikipediaAgent
+        return _run_with_meta("WikipediaAgent", "explicit:wikipedia", lambda: WikipediaAgent().run(t))
 
-        return WikipediaAgent().run(text)
-
-    if _looks_like_code_tools_task(text):
+    if tl.startswith("/code_"):
         from agents.specialty_tools_code_agent import CodeToolsAgent
+        return _run_with_meta("CodeToolsAgent", "explicit:code_tools", lambda: CodeToolsAgent().run(t))
 
-        return CodeToolsAgent().run(text)
+    # 2) Heuristic intent routing (ordered from specific tools to broader coding)
+    if _looks_like_pdf_task(t):
+        from agents.specialty_txtbot_agent import TxtBotAgent
+        return _run_with_meta("TxtBotAgent", "heuristic:pdf", lambda: TxtBotAgent().run(t))
 
+    if _looks_like_web_task(t):
+        from agents.specialty_web_agent import WebAgent
+        return _run_with_meta("WebAgent", "heuristic:web", lambda: WebAgent().run(t))
+
+    if _looks_like_math_task(t):
+        from agents.specialty_tools_math_agent import MathAgent
+        return _run_with_meta("MathAgent", "heuristic:math", lambda: MathAgent().run(t))
+
+    if _looks_like_file_task(t):
+        from agents.specialty_tools_file_agent import FileAgent
+        return _run_with_meta("FileAgent", "heuristic:file", lambda: FileAgent().run(t))
+
+    if _looks_like_weather_task(t):
+        from agents.specialty_tools_weather_agent import WeatherAgent
+        return _run_with_meta("WeatherAgent", "heuristic:weather", lambda: WeatherAgent().run(t))
+
+    if _looks_like_wikipedia_task(t):
+        from agents.specialty_tools_wikipedia_agent import WikipediaAgent
+        return _run_with_meta("WikipediaAgent", "heuristic:wikipedia", lambda: WikipediaAgent().run(t))
+
+    if _looks_like_code_tools_task(t):
+        from agents.specialty_tools_code_agent import CodeToolsAgent
+        return _run_with_meta("CodeToolsAgent", "heuristic:code_tools", lambda: CodeToolsAgent().run(t))
+
+    if _looks_like_code_task(t):
+        from agents.specialty_coding_agent import CodingAgent
+        return _run_with_meta("CodingAgent", "heuristic:coding", lambda: CodingAgent().run(t))
+
+    # 3) General conversation fallback
     from agents.specialty_ollama_chat_agent import OllamaChatAgent
-
-    return OllamaChatAgent().run(text)
+    return _run_with_meta("OllamaChatAgent", "fallback:chat", lambda: OllamaChatAgent().run(t))
 
 
 

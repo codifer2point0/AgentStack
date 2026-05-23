@@ -281,8 +281,19 @@ def wikipedia(query: str) -> str:
             "srlimit": 5
         }
 
-        response = requests.get(url, params=params, timeout=10)
+        headers = {
+            "User-Agent": "Mozilla/5.0 (compatible; Chat2Agent/1.0; +https://example.local)"
+        }
+        response = requests.get(url, params=params, headers=headers, timeout=10)
+        response.raise_for_status()
+
+        content_type = (response.headers.get("Content-Type", "") or "").lower()
+        if "json" not in content_type:
+            return f"Wikipedia error: non-JSON response (content-type={content_type or 'unknown'})"
+
         data = response.json()
+        if not isinstance(data, dict):
+            return "Wikipedia error: malformed JSON response"
 
         results = data.get("query", {}).get("search", [])
         if not results:
