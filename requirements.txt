@@ -1,4 +1,7 @@
 requests
 beautifulsoup4
-chromadb
-
+Pillow
+pytesseract
+lxml
+wikipedia
+pytest

@@ -67,14 +67,48 @@ def _ollama_smoke_check(ollama_url: str, model: str, model_params: dict):
         return True, model
 
 
-def _ollama_generate(ollama_url: str, model: str, prompt: str, model_params: dict) -> str:
+def _ollama_generate(
+    ollama_url: str,
+    model: str,
+    prompt: str,
+    model_params: dict,
+    *,
+    stream: bool = False,
+    on_chunk=None,
+) -> str:
     payload = {
         "model": model,
         "prompt": prompt,
-        "stream": False,
+        "stream": bool(stream),
         "num_predict": 256,
         **model_params,
     }
+
+    if stream:
+        r = requests.post(
+            f"{ollama_url}/api/generate",
+            json=payload,
+            timeout=120,
+            stream=True,
+        )
+        r.raise_for_status()
+        parts: list[str] = []
+        for raw in r.iter_lines(decode_unicode=True):
+            if not raw:
+                continue
+            try:
+                obj = json.loads(raw)
+            except Exception:
+                continue
+            token = obj.get("response", "") or ""
+            if token:
+                parts.append(token)
+                if on_chunk:
+                    on_chunk(token)
+            if obj.get("done") is True:
+                break
+        return "".join(parts).strip()
+
     r = requests.post(
         f"{ollama_url}/api/generate",
         json=payload,
@@ -160,7 +194,7 @@ class TxtBot:
         except Exception as e:
             return f"Error ingesting {file_path}: {e}"
 
-    def ask(self, question: str) -> str:
+    def ask(self, question: str, *, stream: bool = False, on_chunk=None) -> str:
         # Retrieve relevant chunks (grounding)
         chunks = self.store.get_relevant_chunks(question, top_k=TOP_K)
         if not chunks:
@@ -175,7 +209,14 @@ class TxtBot:
             f"[ANSWER]"
         )
 
-        return _ollama_generate(self.ollama_url, self.model, prompt, self.model_params)
+        return _ollama_generate(
+            self.ollama_url,
+            self.model,
+            prompt,
+            self.model_params,
+            stream=stream,
+            on_chunk=on_chunk,
+        )
 
     def status(self) -> str:
         st = self.store.stats()

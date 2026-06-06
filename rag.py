@@ -15,6 +15,8 @@ Features:
 
 import os
 import json
+import zipfile
+import xml.etree.ElementTree as ET
 from typing import List, Dict, Any, Optional
 from pathlib import Path
 from config import RAG_CONFIG
@@ -209,19 +211,80 @@ class RAGEngine:
     def __init__(self):
         self.document_store = DocumentStore()
 
+    def _extract_docx_text(self, filepath: str) -> str:
+        # Optional preferred path
+        try:
+            from docx import Document  # type: ignore
+            d = Document(filepath)
+            return "\n".join(p.text for p in d.paragraphs if p.text).strip()
+        except Exception:
+            pass
+
+        # Dependency-free fallback: parse word/document.xml from zip
+        with zipfile.ZipFile(filepath) as zf:
+            xml_bytes = zf.read("word/document.xml")
+        root = ET.fromstring(xml_bytes)
+        ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+        texts = [t.text for t in root.findall(".//w:t", ns) if t.text]
+        return "\n".join(texts).strip()
+
+    def _extract_pdf_text(self, filepath: str) -> str:
+        # Try pypdf first
+        try:
+            from pypdf import PdfReader  # type: ignore
+            reader = PdfReader(filepath)
+            return "\n".join((page.extract_text() or "") for page in reader.pages).strip()
+        except Exception:
+            pass
+
+        # Fallback to PyPDF2
+        try:
+            import PyPDF2  # type: ignore
+            with open(filepath, "rb") as f:
+                reader = PyPDF2.PdfReader(f)
+                return "\n".join((page.extract_text() or "") for page in reader.pages).strip()
+        except Exception:
+            pass
+
+        raise RuntimeError("No PDF extractor available (install pypdf or PyPDF2).")
+
+    def _extract_text(self, filepath: str) -> str:
+        ext = Path(filepath).suffix.lower()
+
+        if ext == ".docx":
+            return self._extract_docx_text(filepath)
+        if ext == ".pdf":
+            return self._extract_pdf_text(filepath)
+        if ext in [".txt", ".md", ".py", ".json", ".yaml", ".yml", ".csv", ".log", ".ini", ".toml", ".rst"]:
+            with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
+                return f.read()
+
+        if ext == ".doc":
+            # Best effort only: legacy .doc is binary; decode fallback may be partial.
+            with open(filepath, "rb") as f:
+                return f.read().decode("utf-8", errors="ignore")
+
+        # Generic fallback
+        with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
+            return f.read()
+
     def ingest_file(self, filepath: str) -> str:
         if not os.path.exists(filepath):
             return f"Error: File not found: {filepath}"
         try:
-            with open(filepath, "r", encoding="utf-8") as f:
-                content = f.read()
+            content = self._extract_text(filepath)
+            if not content or not content.strip():
+                return f"Error ingesting file: extracted empty content from {filepath}"
             self.document_store.add_document(content, filepath)
             return f"Successfully ingested {filepath}"
         except Exception as e:
             return f"Error ingesting file: {e}"
 
     def ingest_directory(self, directory: str, extensions: List[str] = None) -> str:
-        extensions = extensions or [".txt", ".md", ".py", ".json", ".yaml", ".yml", ".csv"]
+        extensions = extensions or [
+            ".txt", ".md", ".py", ".json", ".yaml", ".yml", ".csv",
+            ".pdf", ".doc", ".docx"
+        ]
 
         if not os.path.exists(directory):
             return f"Error: Directory not found: {directory}"
@@ -229,13 +292,13 @@ class RAGEngine:
         count = 0
         for root, _, files in os.walk(directory):
             for file in files:
-                if any(file.endswith(ext) for ext in extensions):
+                if any(file.lower().endswith(ext) for ext in extensions):
                     filepath = os.path.join(root, file)
                     try:
-                        with open(filepath, "r", encoding="utf-8") as f:
-                            content = f.read()
-                        self.document_store.add_document(content, filepath)
-                        count += 1
+                        content = self._extract_text(filepath)
+                        if content and content.strip():
+                            self.document_store.add_document(content, filepath)
+                            count += 1
                     except Exception:
                         pass
 

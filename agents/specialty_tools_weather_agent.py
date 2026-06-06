@@ -30,12 +30,28 @@ class WeatherAgent:
 
         if t.startswith("/weather"):
             loc = t.split(" ", 1)[1].strip() if " " in t else ""
-            return execute_tool("weather", {"location": loc})
+            if not loc:
+                return "WeatherAgent: missing location. Usage: /weather <location>"
+            try:
+                return execute_tool("weather", {"location": loc})
+            except json.JSONDecodeError:
+                return "WeatherAgent: invalid tool response."
+            except Exception as e:
+                return f"WeatherAgent: query failed ({e})"
 
         if t.startswith("{") and t.endswith("}"):
-            data: Dict[str, Any] = json.loads(t)
-            if isinstance(data, dict) and data.get("tool") == "weather":
-                return execute_tool("weather", data.get("args", {}))
+            try:
+                data: Dict[str, Any] = json.loads(t)
+                if isinstance(data, dict) and data.get("tool") == "weather":
+                    args = data.get("args", {})
+                    loc = str(args.get("location", "")).strip()
+                    if not loc:
+                        return "WeatherAgent: missing 'location' in JSON tool call."
+                    return execute_tool("weather", {"location": loc})
+            except json.JSONDecodeError:
+                return "WeatherAgent: invalid JSON payload."
+            except Exception as e:
+                return f"WeatherAgent: tool execution failed ({e})"
 
-        return "WeatherAgent: unsupported request. Use /weather <location>." 
+        return "WeatherAgent: unsupported request. Use /weather <location>."
 

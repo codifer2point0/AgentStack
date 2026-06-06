@@ -27,6 +27,9 @@ def test_route_tool_call_json_goes_tool_router(monkeypatch):
 
 def test_route_chat_fallback_handles_timeout_message(monkeypatch):
     class FakeChatAgent:
+        def __init__(self, *args, **kwargs):
+            pass
+
         def run(self, text: str) -> str:
             return "OllamaChatAgent timeout: local model did not respond in time."
 
@@ -112,6 +115,30 @@ def test_route_build_explicit_goes_build_agent(monkeypatch):
     assert out == "build-ok"
 
 
+def test_route_jobs_explicit_goes_build_agent(monkeypatch):
+    class FakeBuildAgent:
+        def run(self, text: str) -> str:
+            return "jobs-ok"
+
+    import agents.specialty_build_agent as bmod
+    monkeypatch.setattr(bmod, "BuildAgent", FakeBuildAgent)
+
+    out = manager.route_message("/jobs")
+    assert out == "jobs-ok"
+
+
+def test_route_build_watch_explicit_goes_build_agent(monkeypatch):
+    class FakeBuildAgent:
+        def run(self, text: str) -> str:
+            return "watch-ok"
+
+    import agents.specialty_build_agent as bmod
+    monkeypatch.setattr(bmod, "BuildAgent", FakeBuildAgent)
+
+    out = manager.route_message("/build_watch latest")
+    assert out == "watch-ok"
+
+
 def test_route_build_agent_returns_envelope_for_missing_goal():
     from agents.specialty_build_agent import BuildAgent
 
@@ -119,3 +146,46 @@ def test_route_build_agent_returns_envelope_for_missing_goal():
     assert '"agent": "BuildAgent"' in out
     assert '"ok": false' in out
     assert '"kind": "missing_goal"' in out
+
+
+def test_route_low_confidence_returns_clarification(monkeypatch):
+    monkeypatch.setattr(manager, "_heuristic_candidates", lambda _t: [("CodingAgent", "heuristic:coding", 0.1)])
+
+    class FakeCfg:
+        routing_confidence_threshold = 0.55
+        telemetry_path = "logs/test.jsonl"
+        manager_max_input_chars = 4000
+        manager_allowlist = ()
+        manager_denylist = ()
+
+    monkeypatch.setattr(manager, "load_runtime_config", lambda: FakeCfg())
+
+    out = manager.route_message("maybe do something idk")
+    assert "please clarify your intent" in out.lower()
+
+
+def test_route_tie_prefers_faster_agent(monkeypatch):
+    monkeypatch.setattr(
+        manager,
+        "_heuristic_candidates",
+        lambda _t: [("CodingAgent", "heuristic:coding", 0.75), ("MathAgent", "heuristic:math", 0.75)],
+    )
+
+    class FakeCfg:
+        routing_confidence_threshold = 0.55
+        telemetry_path = "logs/test.jsonl"
+        manager_max_input_chars = 4000
+        manager_allowlist = ()
+        manager_denylist = ()
+
+    monkeypatch.setattr(manager, "load_runtime_config", lambda: FakeCfg())
+
+    class FakeMathAgent:
+        def run(self, text: str) -> str:
+            return "math-fast"
+
+    import agents.specialty_tools_math_agent as mmod
+    monkeypatch.setattr(mmod, "MathAgent", FakeMathAgent)
+
+    out = manager.route_message("2+2 and maybe debug this")
+    assert out == "math-fast"

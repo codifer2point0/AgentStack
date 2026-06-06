@@ -53,12 +53,22 @@ class CodeToolsAgent:
 
         # JSON tool calls
         if t.startswith("{") and t.endswith("}"):
-            data: Dict[str, Any] = json.loads(t)
+            try:
+                data: Dict[str, Any] = json.loads(t)
+            except json.JSONDecodeError:
+                return "CodeToolsAgent error: invalid JSON payload."
+            except Exception as e:
+                return f"CodeToolsAgent error: malformed JSON payload ({e})"
             if isinstance(data, dict) and "tool" in data:
                 tool_name = data["tool"]
                 args = data.get("args", {})
                 if tool_name in {"code_read","code_write","code_search","code_explain","code_run"}:
-                    return execute_tool(tool_name, args)
+                    if not isinstance(args, dict):
+                        return f"CodeToolsAgent error: invalid args for {tool_name} (expected object)."
+                    try:
+                        return execute_tool(tool_name, args)
+                    except Exception as e:
+                        return f"CodeToolsAgent error: tool execution failed ({e})"
 
-        return "CodeToolsAgent: unsupported request. Use /code_read, /code_search, or JSON tool calls for code_* tools." 
+        return "CodeToolsAgent: unsupported request. Use /code_read, /code_search, or JSON tool calls for code_* tools."
 

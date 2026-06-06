@@ -3,7 +3,10 @@ Tool registry and implementations for the chat.py agent
 """
 
 import requests
-from bs4 import BeautifulSoup
+try:
+    from bs4 import BeautifulSoup
+except Exception:
+    BeautifulSoup = None
 import json
 import os
 import re
@@ -16,17 +19,26 @@ import hashlib
 
 from config import TOOL_CONFIG
 
-# OCR helper
-from ocr import ocr_image_to_text
+# OCR helper is optional; tests and non-image tool paths should still work without OCR deps.
+try:
+    from ocr import ocr_image_to_text
+except Exception:
+    _OCR_IMPORT_ERROR = True
+    ocr_image_to_text = None
+else:
+    _OCR_IMPORT_ERROR = None
 
 
 _tool_cache: Dict[str, Any] = {}
+_WORKSPACE_ROOT = os.path.abspath(os.getenv("TOOL_WORKSPACE_ROOT", os.getcwd()))
+_WEB_HARD_TIMEOUT_SEC = float(os.getenv("WEB_HARD_TIMEOUT_SEC", "10"))
 
 
-def tool(name: str, description: str):
+def tool(name: str, description: str, **kwargs):
     def decorator(func: Callable):
         func._tool_name = name
         func._tool_description = description
+        func._tool_meta = kwargs
         return func
     return decorator
 
@@ -53,51 +65,51 @@ def execute_with_cache(func: Callable, tool_name: str, args: Dict) -> Any:
 # SEARCH TOOLS
 # ---------------------------------------------------------
 
-@tool(name="web_search", description="Search the web for information")
+def _safe_resolve_path(path: str) -> str:
+    p = os.path.abspath(os.path.normpath(path))
+    root = _WORKSPACE_ROOT
+    if os.path.commonpath([p, root]) != root:
+        raise ValueError("Path escapes workspace boundary")
+    return p
+
+
+@tool(name="web_search", description="Search the web for information", cost_tier="network")
 def web_search(query: str, max_results: int = None) -> str:
     max_results = max_results or TOOL_CONFIG["max_search_results"]
+    partial_results = []
+    last_err = None
+    for attempt in range(1, 4):
+        try:
+            url = "https://html.duckduckgo.com/html/"
+            params = {"q": query}
+            headers = {"User-Agent": "Mozilla/5.0"}
 
-    try:
-        url = "https://html.duckduckgo.com/html/"
-        params = {"q": query}
-        headers = {"User-Agent": "Mozilla/5.0"}
+            response = requests.get(url, params=params, headers=headers, timeout=_WEB_HARD_TIMEOUT_SEC)
+            soup = BeautifulSoup(response.text, "html.parser")
 
-        response = requests.get(url, params=params, headers=headers, timeout=10)
-        soup = BeautifulSoup(response.text, "html.parser")
+            for item in soup.select("a.result__a")[:max_results]:
+                title = item.get_text(strip=True)
+                if title:
+                    partial_results.append(f"- {title}")
 
-        results = []
-        for item in soup.select("a.result__a")[:max_results]:
-            title = item.get_text(strip=True)
-            if title:
-                results.append(f"- {title}")
-
-        if results:
-            return "\n".join(results)
-    except:
-        pass
-
-    try:
-        url = "https://www.bing.com/search"
-        params = {"q": query}
-        response = requests.get(url, params=params, timeout=10)
-        soup = BeautifulSoup(response.text, "html.parser")
-
-        results = []
-        for item in soup.select("li.b_algo h2 a")[:max_results]:
-            title = item.get_text(strip=True)
-            if title:
-                results.append(f"- {title}")
-
-        return "\n".join(results) if results else "No results found."
-    except Exception as e:
-        return f"Search error: {str(e)}"
+            if partial_results:
+                return "\n".join(partial_results)
+            return "No results found."
+        except Exception as e:
+            last_err = str(e)
+            if attempt < 3:
+                time.sleep(0.4 * attempt)
+                continue
+            if partial_results:
+                return "Partial results (hard-timeout/fallback):\n" + "\n".join(partial_results)
+            return f"Search error: {last_err or 'network failure'}"
 
 
 @tool(name="url_scrape", description="Extract content from a URL")
 def url_scrape(url: str) -> str:
     try:
         headers = {"User-Agent": "Mozilla/5.0"}
-        response = requests.get(url, headers=headers, timeout=15)
+        response = requests.get(url, headers=headers, timeout=_WEB_HARD_TIMEOUT_SEC)
         soup = BeautifulSoup(response.text, "html.parser")
 
         for script in soup(["script", "style"]):
@@ -139,7 +151,7 @@ def calculator(expression: str) -> str:
 @tool(name="file_read", description="Read content from a file")
 def file_read(filepath: str) -> str:
     try:
-        filepath = os.path.normpath(filepath)
+        filepath = _safe_resolve_path(filepath)
         if not os.path.exists(filepath):
             return f"Error: File not found: {filepath}"
 
@@ -156,7 +168,7 @@ def file_read(filepath: str) -> str:
 @tool(name="file_write", description="Write content to a file")
 def file_write(filepath: str, content: str) -> str:
     try:
-        filepath = os.path.normpath(filepath)
+        filepath = _safe_resolve_path(filepath)
         directory = os.path.dirname(filepath)
         if directory and not os.path.exists(directory):
             os.makedirs(directory)
@@ -172,7 +184,7 @@ def file_write(filepath: str, content: str) -> str:
 @tool(name="file_list", description="List files in a directory")
 def file_list(directory: str = ".") -> str:
     try:
-        directory = os.path.normpath(directory)
+        directory = _safe_resolve_path(directory)
         if not os.path.exists(directory):
             return f"Error: Directory not found: {directory}"
         if not os.path.isdir(directory):
@@ -209,6 +221,7 @@ def code_search(pattern: str, directory: str = ".") -> str:
         matches = []
         regex = re.compile(pattern)
 
+        directory = _safe_resolve_path(directory)
         for root, _, files in os.walk(directory):
             for file in files:
                 if file.endswith((".py", ".js", ".ts", ".json", ".md")):
@@ -218,7 +231,8 @@ def code_search(pattern: str, directory: str = ".") -> str:
                             text = f.read()
                         if regex.search(text):
                             matches.append(path)
-                    except:
+                    except Exception as read_err:
+                        # Continue scanning other files instead of failing the whole request
                         pass
 
         return "\n".join(matches) if matches else "No matches found."

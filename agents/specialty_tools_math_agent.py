@@ -30,12 +30,23 @@ class MathAgent:
 
         if t.startswith("/calculator"):
             expr = t.split(" ", 1)[1].strip() if " " in t else ""
+            if not expr:
+                return "MathAgent: missing expression. Usage: /calculator <expression>"
             return execute_tool("calculator", {"expression": expr})
 
         if t.startswith("{") and t.endswith("}"):
-            data: Dict[str, Any] = json.loads(t)
-            if isinstance(data, dict) and data.get("tool") == "calculator":
-                return execute_tool("calculator", data.get("args", {}))
+            try:
+                data: Dict[str, Any] = json.loads(t)
+                if isinstance(data, dict) and data.get("tool") == "calculator":
+                    args = data.get("args", {})
+                    expr = str(args.get("expression", "")).strip()
+                    if not expr:
+                        return "MathAgent: missing expression in JSON tool call."
+                    return execute_tool("calculator", {"expression": expr})
+            except json.JSONDecodeError:
+                return "MathAgent: invalid JSON payload."
+            except Exception as e:
+                return f"MathAgent: tool execution failed ({e})"
 
-        return "MathAgent: unsupported request. Use /calculator or a JSON calculator tool call." 
+        return "MathAgent: unsupported request. Use /calculator or a JSON calculator tool call."
 

@@ -37,12 +37,23 @@ class WebAgent:
         t = text.strip()
         tl = t.lower()
 
-        # Search commands (DuckDuckGo aliases route through existing web_search tool)
         if tl.startswith("/web_search") or tl.startswith("/ddg") or tl.startswith("/duckduckgo"):
             q = t.split(" ", 1)[1].strip() if " " in t else ""
             if not q:
-                return "WebAgent error: missing search query. Usage: /web_search <query> (or /ddg <query>)."
-            return execute_tool("web_search", {"query": q})
+                return "WebAgent error: missing search query. Usage: /web_search <query>."
+            try:
+                return execute_tool("web_search", {"query": q})
+            except Exception as e:
+                return f"WebAgent error: search failed ({e})"
+
+        if tl.startswith("/url_scrape"):
+            url = t.split(" ", 1)[1].strip() if " " in t else ""
+            if not url:
+                return "WebAgent error: missing URL. Usage: /url_scrape <url>."
+            try:
+                return execute_tool("url_scrape", {"url": url})
+            except Exception as e:
+                return f"WebAgent error: scrape failed ({e})"
 
         # Heuristic natural-language duckduckgo intent
         if "duckduckgo" in tl:
@@ -51,33 +62,40 @@ class WebAgent:
             q = re.sub(r"\bduckduckgo\b", " ", q, flags=re.IGNORECASE)
             q = re.sub(r"\s+", " ", q).strip(" .,:;!?")
             if len(q) < 3:
-                return "WebAgent error: missing search query. Usage: /duckduckgo <query>."
-            return execute_tool("web_search", {"query": q})
-
-        if tl.startswith("/url_scrape"):
-            url = t.split(" ", 1)[1].strip() if " " in t else ""
-            if not url:
-                return "WebAgent error: missing URL. Usage: /url_scrape <url>."
-            return execute_tool("url_scrape", {"url": url})
+                return "WebAgent error: missing search query in natural language duckduckgo request."
+            try:
+                return execute_tool("web_search", {"query": q})
+            except Exception as e:
+                return f"WebAgent error: search failed ({e})"
 
         # JSON tool calls
         if t.startswith("{") and t.endswith("}"):
             try:
                 data: Dict[str, Any] = json.loads(t)
-            except Exception:
+            except json.JSONDecodeError:
                 return "WebAgent error: invalid JSON payload."
+            except Exception as e:
+                return f"WebAgent error: malformed JSON payload ({e})"
             if isinstance(data, dict) and "tool" in data:
                 tool_name = str(data["tool"]).strip().lower()
                 args = data.get("args", {}) or {}
                 if tool_name in {"web_search", "duckduckgo_search"}:
-                    if not args.get("query"):
+                    q = str(args.get("query", "")).strip()
+                    if not q:
                         return "WebAgent error: missing 'query' for web_search."
-                    return execute_tool("web_search", args)
+                    try:
+                        return execute_tool("web_search", {"query": q, **(args if isinstance(args, dict) else {})})
+                    except Exception as e:
+                        return f"WebAgent error: search failed ({e})"
                 if tool_name == "url_scrape":
-                    if not args.get("url"):
+                    url = str(args.get("url", "")).strip()
+                    if not url:
                         return "WebAgent error: missing 'url' for url_scrape."
-                    return execute_tool("url_scrape", args)
-                return f"WebAgent error: unsupported JSON tool '{tool_name}'. Supported: web_search, url_scrape."
+                    try:
+                        return execute_tool("url_scrape", {"url": url, **(args if isinstance(args, dict) else {})})
+                    except Exception as e:
+                        return f"WebAgent error: scrape failed ({e})"
+                return "WebAgent error: unsupported JSON tool. Supported: web_search, url_scrape."
 
-        return "WebAgent: unsupported request for web specialty. Use /web_search, /ddg, /duckduckgo, or /url_scrape."
+        return "WebAgent: unsupported request. Use /web_search, /ddg, /duckduckgo, or /url_scrape."
 

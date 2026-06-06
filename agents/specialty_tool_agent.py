@@ -31,16 +31,28 @@ from tools import execute_tool, get_available_tools
 class ToolRouterAgent:
     def run(self, text: str) -> str:
         t = text.strip()
+        if not t:
+            return "ToolRouterAgent: empty input. Use /tools or a JSON tool call like {\"tool\": \"calculator\", \"args\": {\"expression\": \"1+1\"}}."
+
         if t.startswith("/tools"):
             return get_available_tools()
 
-        # Accept strict JSON-only tool calls
         if t.startswith("{") and t.endswith("}"):
-            data = json.loads(t)
-            if isinstance(data, dict) and "tool" in data:
-                tool_name = data["tool"]
-                args = data.get("args", {})
-                return execute_tool(tool_name, args)
+            try:
+                data = json.loads(t)
+                if isinstance(data, dict) and "tool" in data:
+                    tool_name = str(data.get("tool", "")).strip()
+                    if not tool_name:
+                        return "ToolRouterAgent: missing tool name in JSON tool call."
+                    args = data.get("args", {}) or {}
+                    if not isinstance(args, dict):
+                        return "ToolRouterAgent: args must be a JSON object."
+                    return execute_tool(tool_name, args)
+                return "ToolRouterAgent: unsupported JSON payload. Expected {\"tool\": \"...\", \"args\": {...}}."
+            except json.JSONDecodeError:
+                return "ToolRouterAgent: invalid JSON. Expected format: {\"tool\": \"...\", \"args\": {...}}"
+            except Exception as e:
+                return f"ToolRouterAgent: tool execution failed ({e})"
 
-        return "ToolRouterAgent: unsupported tool request format. Provide a JSON tool call like {\"tool\": \"calculator\", \"args\": {\"expression\": \"1+1\"}} or use /tools."
+        return "ToolRouterAgent: unsupported tool request format. Use /tools or a JSON tool call."
 

@@ -1,9 +1,10 @@
 # TxtBot configuration
 
 OLLAMA_URL = "http://localhost:11434"
-DEFAULT_MODEL = "gpt-oss"
+DEFAULT_MODEL = "llama2"
 
 MODEL_OPTIONS = {
+    "llama2": {"temperature": 0.2, "top_p": 0.9, "top_k": 40},
     "llama3": {"temperature": 0.2, "top_p": 0.9, "top_k": 40},
     "mistral": {"temperature": 0.2, "top_p": 0.9, "top_k": 40},
     "codellama": {"temperature": 0.2, "top_p": 0.9, "top_k": 40},

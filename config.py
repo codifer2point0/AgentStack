@@ -1,12 +1,14 @@
 # Ollama Configuration
 OLLAMA_URL = "http://localhost:11434"
 
-DEFAULT_MODEL = "gpt-oss"
-# Uses the Ollama model served by Ollama from your GPT-OSS artifacts.
+DEFAULT_MODEL = "llama3"
+# Uses the Ollama model served from docker container (GPU-accelerated)
 
 
 MODEL_OPTIONS = {
     "llama3": {"temperature": 0.7, "top_p": 0.9, "top_k": 40},
+    "llama3.2": {"temperature": 0.7, "top_p": 0.9, "top_k": 40},
+    "llama2": {"temperature": 0.7, "top_p": 0.9, "top_k": 40},
     "mistral": {"temperature": 0.7, "top_p": 0.9, "top_k": 40},
     "codellama": {"temperature": 0.3, "top_p": 0.9, "top_k": 40},
 }

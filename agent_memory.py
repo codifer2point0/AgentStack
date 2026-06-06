@@ -2,8 +2,12 @@
 
 from typing import List, Dict, Any, Optional
 from dataclasses import dataclass, field
-import chromadb
 import os
+
+try:
+    import chromadb
+except Exception:
+    chromadb = None
 
 PERSIST_PATH = "agent_memory.txt"
 
@@ -99,9 +103,12 @@ class SummaryMemory:
 # -----------------------------
 class ChromaVectorMemory:
     def __init__(self, host="localhost", port=8000, collection="agent_memory"):
+        self._enabled = chromadb is not None
+        if not self._enabled:
+            self.collection = None
+            return
         # Chroma is optional at runtime. If the server isn't running,
         # fall back to an in-memory no-op store so the app can still start.
-        self._enabled = True
         try:
             self.client = chromadb.HttpClient(host=host, port=port)
             self.collection = self.client.get_or_create_collection(collection)

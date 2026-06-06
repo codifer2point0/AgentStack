@@ -33,8 +33,10 @@ class FileAgent:
                 data = json.loads(candidate)
                 if isinstance(data, dict) and "tool" in data:
                     return execute_tool(data["tool"], data.get("args", {}))
-        except Exception:
-            pass
+        except json.JSONDecodeError:
+            return "FileAgent: invalid JSON payload."
+        except Exception as e:
+            return f"FileAgent: tool execution failed ({e})"
 
         # CLI-style commands
         if t.startswith("/file_list"):

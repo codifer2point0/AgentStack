@@ -30,13 +30,28 @@ class WikipediaAgent:
 
         if t.startswith("/wikipedia"):
             q = t.split(" ", 1)[1].strip() if " " in t else ""
-            return execute_tool("wikipedia", {"query": q})
+            if not q:
+                return "WikipediaAgent: missing query. Usage: /wikipedia <query>"
+            try:
+                return execute_tool("wikipedia", {"query": q})
+            except json.JSONDecodeError:
+                return "WikipediaAgent: invalid tool response."
+            except Exception as e:
+                return f"WikipediaAgent: query failed ({e})"
 
         if t.startswith("{") and t.endswith("}"):
-            data: Dict[str, Any] = json.loads(t)
-            if isinstance(data, dict) and data.get("tool") == "wikipedia":
-                return execute_tool("wikipedia", data.get("args", {}))
+            try:
+                data: Dict[str, Any] = json.loads(t)
+                if isinstance(data, dict) and data.get("tool") == "wikipedia":
+                    args = data.get("args", {})
+                    q = str(args.get("query", "")).strip()
+                    if not q:
+                        return "WikipediaAgent: missing 'query' in JSON tool call."
+                    return execute_tool("wikipedia", {"query": q})
+            except json.JSONDecodeError:
+                return "WikipediaAgent: invalid JSON payload."
+            except Exception as e:
+                return f"WikipediaAgent: tool execution failed ({e})"
 
         return "WikipediaAgent: unsupported request. Use /wikipedia <query>."
-
 

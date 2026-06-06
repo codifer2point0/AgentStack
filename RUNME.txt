@@ -1,0 +1,21 @@
+RUNME - OllamaFleet setup checks and quick runs
+------------------------------------------------
+
+1) Use the Hermes venv Python that already has dependencies:
+   C:\Users\codys\AppData\Local\hermes\hermes-agent\venv\Scripts\python.exe
+
+2) Make sure Ollama is running:
+   ollama serve
+
+3) Make sure Docker is up (BuildAgent runs inside a container):
+   docker info
+
+4) Start the routing management CLI:
+   C:\Users\codys\AppData\Local\hermes\hermes-agent\venv\Scripts\python.exe C:\Users\codys\projects\OllamaFleet\management_cli.py
+
+5) Default run (original chat shell):
+   C:\Users\codys\AppData\Local\hermes\hermes-agent\venv\Scripts\python.exe C:\Users\codys\projects\OllamaFleet\chat2.py
+
+Windows note
+- Run these from Windows Terminal / PowerShell / Command Prompt.
+- Avoid WSL unless you explicitly installed deps there.

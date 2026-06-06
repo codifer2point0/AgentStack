@@ -1,24 +1,39 @@
+version: '3.8'
+
 services:
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: chromadb
+    ports:
+      - "8000:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
+    stdin_open: false
+    tty: false
+
   ollama:
     image: ollama/ollama:latest
     container_name: ollama
     ports:
       - "11434:11434"
     volumes:
-      - ollama_data:/root/.ollama
-    restart: unless-stopped
-
-  chroma:
-    image: chromadb/chroma:latest
-    container_name: chroma
-    ports:
-      - "8000:8000"
-    volumes:
-      - ./chroma_data:/chroma/.chroma
+      - C:\Users\codys\.ollama:/root/.ollama
     environment:
-      - IS_PERSISTENT=TRUE
-    restart: unless-stopped
+      - OLLAMA_HOST=0.0.0.0:11434
+    stdin_open: true
+    tty: true
+
+  ollama3:
+    image: ollama/ollama:latest
+    container_name: ollama3
+    ports:
+      - "11345:11434"
+    volumes:
+      - C:\Users\codys\.ollama:/root/.ollama
+    environment:
+      - OLLAMA_HOST=0.0.0.0:11434
+    stdin_open: true
+    tty: true
 
 volumes:
-  ollama_data:
-
+  chroma_data:

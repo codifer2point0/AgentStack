@@ -11,9 +11,20 @@ class ExecutorAgent:
     Executes bounded work in a Docker container for one iteration.
     """
 
-    def __init__(self, image: str, timeout_sec: int):
+    def __init__(
+        self,
+        image: str,
+        timeout_sec: int,
+        *,
+        allowed_images: list[str] | None = None,
+        cpu_limit: str = "1.0",
+        memory_limit: str = "1g",
+    ):
         self.image = image
         self.timeout_sec = timeout_sec
+        self.allowed_images = allowed_images or [image]
+        self.cpu_limit = cpu_limit
+        self.memory_limit = memory_limit
 
     def run_iteration(self, goal: str, iteration: int) -> dict:
         run_id = f"exec-{uuid.uuid4().hex[:10]}"
@@ -48,6 +59,8 @@ class ExecutorAgent:
             }
 
     def _docker_command(self, run_id: str, goal: str, iteration: int) -> list[str]:
+        if self.image not in self.allowed_images:
+            raise ValueError(f"Image not allowed by policy: {self.image}")
         safe_goal = shlex.quote(goal)
         script = (
             "python - <<'PY'\n"
@@ -69,6 +82,8 @@ class ExecutorAgent:
             "docker", "run", "--rm",
             "--name", run_id,
             "--network", "none",
+            "--cpus", str(self.cpu_limit),
+            "--memory", str(self.memory_limit),
             self.image,
             "sh", "-lc", script,
         ]
