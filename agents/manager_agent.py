@@ -288,6 +288,32 @@ def _is_route_allowed(agent_name: str, cfg) -> bool:
     return True
 
 
+def _validate_plan(plan: Any, cfg) -> tuple[bool, str]:
+    if plan is None:
+        return False, "plan_missing"
+
+    goal = getattr(plan, "goal", "") or ""
+    if len(goal) > getattr(cfg, "manager_max_input_chars", 4000):
+        return False, "plan_goal_too_long"
+
+    steps = getattr(plan, "steps", None) or []
+    if not steps:
+        return False, "plan_has_no_steps"
+
+    invalid_agents = []
+    for step in steps:
+        if not getattr(step, "agent", None):
+            invalid_agents.append(step)
+            continue
+        if step.agent not in CAPABILITIES:
+            invalid_agents.append(step.agent)
+
+    if invalid_agents:
+        return False, f"plan_uses_unknown_agents:{invalid_agents}"
+
+    return True, "plan_valid"
+
+
 def _blocked_route_envelope(agent_name: str, reason: str, kind: str = "route_blocked") -> str:
     return json.dumps(
         {
@@ -341,6 +367,56 @@ def _governance_check(text: str, cfg) -> tuple[bool, str, dict]:
     except Exception as e:
         # fail-open to avoid breaking chat path
         return True, text, {"governor_enabled": True, "governor_action": "fail_open", "governor_error": str(e)}
+
+
+def _plan_governance_check(plan: Any, cfg) -> tuple[bool, str, dict]:
+    """
+    Governor gating for execution plans:
+    - validate plan shape against capability registry and runtime limits
+    - when governor hooks enabled, evaluate cost tiers for paid/network tools
+    """
+    try:
+        from agents.governor_agent import GovernorAgent, IntentContract
+
+        gov = _ensure_governor(cfg)
+        if gov is None:
+            return True, plan, {"plan_governor_enabled": False, "plan_governor_action": "skipped"}
+
+        valid, validation_reason = _validate_plan(plan, cfg)
+        if not valid:
+            return False, plan, {
+                "plan_governor_enabled": True,
+                "plan_governor_action": "deny",
+                "plan_governor_reason": validation_reason,
+            }
+
+        decision = gov.decide_plan(plan)
+        if decision.get("ok") is True:
+            return True, plan, {
+                "plan_governor_enabled": True,
+                "plan_governor_action": "approve",
+                "plan_reason": decision.get("reason", "ok"),
+            }
+        if decision.get("ok") == "ask":
+            return False, plan, {
+                "plan_governor_enabled": True,
+                "plan_governor_action": "ask",
+                "plan_ask_tools": decision.get("ask_tools", ()),
+                "plan_reason": decision.get("reason", "mixed_cost_tier"),
+            }
+        return False, plan, {
+            "plan_governor_enabled": True,
+            "plan_governor_action": "deny",
+            "plan_blocked_tools": decision.get("blocked_tools", ()),
+            "plan_reason": decision.get("reason", "blocked_by_cost_policy"),
+        }
+    except Exception as e:
+        # fail-open keeps the existing path moving when planner/governor optional deps are missing
+        return True, plan, {
+            "plan_governor_enabled": True,
+            "plan_governor_action": "fail_open",
+            "plan_governor_error": str(e),
+        }
 
 
 def _dispatch_agent(agent_name: str, rule: str, t: str, history: list) -> str:
@@ -472,12 +548,12 @@ def route_message(text: str) -> str:
             cands = _heuristic_candidates(t)
             if cands:
                 cands.sort(key=lambda x: (-x[2], _latency_rank(x[0])))
-                best_agent, best_rule, best_conf = cands[0]
+                best_name, best_rule, best_conf = cands[0]
                 threshold = cfg.routing_confidence_threshold
                 base_meta = {
                     "confidence": round(best_conf, 4),
                     "candidate_count": len(cands),
-                    "selected_agent": best_agent,
+                    "selected_agent": best_name,
                 }
                 if best_conf < threshold:
                     resp = _run_with_meta(
@@ -486,17 +562,28 @@ def route_message(text: str) -> str:
                         _clarification_message,
                         {**base_meta, "selection_reason": "below_threshold"},
                     )
-                elif not _is_route_allowed(best_agent, cfg):
+                elif not _is_route_allowed(best_name, cfg):
                     resp = _run_with_meta(
                         "ManagerAgent",
                         "blocked:heuristic",
                         lambda: _blocked_route_envelope(
-                            best_agent, "blocked_by_allow_deny_policy"
+                            best_name, "blocked_by_allow_deny_policy"
                         ),
                         {**base_meta, "selection_reason": "blocked"},
                     )
+                elif best_name not in CAPABILITIES:
+                    resp = _run_with_meta(
+                        "OllamaChatAgent",
+                        "fallback:chat",
+                        _clarification_message,
+                        {
+                            "selected_agent": "OllamaChatAgent",
+                            "selection_reason": "unknown_heuristic_agent",
+                            **base_meta,
+                        },
+                    )
                 else:
-                    resp = _dispatch_agent(best_agent, best_rule, t, _chat_history)
+                    resp = _dispatch_agent(best_name, best_rule, t, _chat_history)
             else:
                 from agents.specialty_ollama_chat_agent import OllamaChatAgent
 

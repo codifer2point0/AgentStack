@@ -127,7 +127,12 @@ class DocumentStore:
         self.save()
 
     def _score_chunk(self, query_words: set, doc: DocumentChunk) -> float:
-        doc_words = set(doc.content.lower().split())
+        import re
+
+        if not query_words:
+            return 0.0
+
+        doc_words = {re.sub(r"[^\w]", "", w).lower() for w in doc.content.split()}
         if not doc_words:
             return 0.0
 
@@ -136,7 +141,28 @@ class DocumentStore:
             return 0.0
 
         density = overlap / (len(doc_words) + 1)
-        return overlap * 0.7 + density * 0.3
+
+        normalized_content = re.sub(r"[^\w]", " ", doc.content).lower()
+
+        stop = {
+            "what", "how", "why", "when", "where", "is", "are", "the", "a", "an",
+            "does", "do", "can", "cause", "causes", "my", "your", "our", "their",
+            "its", "his", "her", "tell", "me", "about", "say", "says", "please",
+        }
+        phrase_tokens = [w for w in query_words if w.lower() not in stop]
+        query_phrase = " ".join(phrase_tokens).strip()
+        phrase_boost = 0.0
+        if query_phrase and query_phrase in normalized_content:
+            phrase_boost = 3.0
+
+        first_lines = " ".join(
+            re.sub(r"[^\w]", " ", line).lower()
+            for line in doc.content.splitlines()
+            if line.strip()
+        )[: max(len(query_phrase) * 4 or 240, 240)]
+        heading_boost = 2.0 if query_phrase and query_phrase in first_lines else 0.0
+
+        return overlap * 0.7 + density * 0.3 + phrase_boost + heading_boost
 
     def get_relevant_chunks(self, query: str, top_k: int = None, project: Optional[str] = None) -> List[DocumentChunk]:
         top_k = top_k or RAG_CONFIG.get("top_k_results", 5)
@@ -212,32 +238,35 @@ class RAGEngine:
         self.document_store = DocumentStore()
 
     def _extract_docx_text(self, filepath: str) -> str:
-        # Optional preferred path
         try:
             from docx import Document  # type: ignore
-            d = Document(filepath)
-            return "\n".join(p.text for p in d.paragraphs if p.text).strip()
+            doc = Document(filepath)
+            parts = [p.text for p in doc.paragraphs if p.text.strip()]
+            try:
+                for table in doc.tables:
+                    for row in table.rows:
+                        for cell in row.cells:
+                            txt = cell.text.strip()
+                            if txt:
+                                parts.append(txt)
+            except Exception:
+                pass
+            return "\n".join(parts).strip()
         except Exception:
-            pass
-
-        # Dependency-free fallback: parse word/document.xml from zip
-        with zipfile.ZipFile(filepath) as zf:
-            xml_bytes = zf.read("word/document.xml")
-        root = ET.fromstring(xml_bytes)
-        ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
-        texts = [t.text for t in root.findall(".//w:t", ns) if t.text]
-        return "\n".join(texts).strip()
+            with zipfile.ZipFile(filepath) as zf:
+                xml_bytes = zf.read("word/document.xml")
+            root = ET.fromstring(xml_bytes)
+            ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+            texts = [t.text for t in root.findall(".//w:t", ns) if t.text]
+            return "\n".join(texts).strip()
 
     def _extract_pdf_text(self, filepath: str) -> str:
-        # Try pypdf first
         try:
             from pypdf import PdfReader  # type: ignore
             reader = PdfReader(filepath)
             return "\n".join((page.extract_text() or "") for page in reader.pages).strip()
         except Exception:
             pass
-
-        # Fallback to PyPDF2
         try:
             import PyPDF2  # type: ignore
             with open(filepath, "rb") as f:
@@ -245,12 +274,10 @@ class RAGEngine:
                 return "\n".join((page.extract_text() or "") for page in reader.pages).strip()
         except Exception:
             pass
-
         raise RuntimeError("No PDF extractor available (install pypdf or PyPDF2).")
 
     def _extract_text(self, filepath: str) -> str:
         ext = Path(filepath).suffix.lower()
-
         if ext == ".docx":
             return self._extract_docx_text(filepath)
         if ext == ".pdf":
@@ -258,13 +285,9 @@ class RAGEngine:
         if ext in [".txt", ".md", ".py", ".json", ".yaml", ".yml", ".csv", ".log", ".ini", ".toml", ".rst"]:
             with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
                 return f.read()
-
         if ext == ".doc":
-            # Best effort only: legacy .doc is binary; decode fallback may be partial.
             with open(filepath, "rb") as f:
                 return f.read().decode("utf-8", errors="ignore")
-
-        # Generic fallback
         with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
             return f.read()
 
@@ -285,10 +308,8 @@ class RAGEngine:
             ".txt", ".md", ".py", ".json", ".yaml", ".yml", ".csv",
             ".pdf", ".doc", ".docx"
         ]
-
         if not os.path.exists(directory):
             return f"Error: Directory not found: {directory}"
-
         count = 0
         for root, _, files in os.walk(directory):
             for file in files:
@@ -301,19 +322,16 @@ class RAGEngine:
                             count += 1
                     except Exception:
                         pass
-
         return f"Ingested {count} new files from {directory}"
 
     def search(self, query: str, top_k: int = None, project: Optional[str] = None) -> str:
         chunks = self.document_store.get_relevant_chunks(query, top_k, project=project)
         if not chunks:
             return "No relevant documents found."
-
         results = []
         for chunk in chunks:
             preview = chunk.content[:200].replace("\n", " ")
             results.append(f"[{chunk.source} | chunk {chunk.chunk_id}]\n{preview}...")
-
         return "\n\n".join(results)
 
     def get_context_for_query(self, query: str, top_k: int = None, project: Optional[str] = None) -> str:
@@ -344,7 +362,6 @@ class RAGEngine:
         chunks = self.document_store.get_relevant_chunks(query, top_k, project=project)
         if not chunks:
             return "No relevant documents found."
-
         lines = []
         for chunk in chunks:
             preview = chunk.content[:200].replace("\n", " ")

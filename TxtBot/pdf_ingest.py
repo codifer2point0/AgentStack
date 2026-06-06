@@ -14,17 +14,39 @@ MIN_EXTRACTED_CHARS = txtbot_config.MIN_EXTRACTED_CHARS
 def extract_text_from_pdf(pdf_path: str) -> str:
     """Extract text from a PDF.
 
-    Primary method: embedded text extraction via PyMuPDF.
-    Fallback (optional): OCR using pytesseract after rendering pages.
+    Backends are tried in order:
+    1. PyMuPDF (fitz)
+    2. pdfplumber
+    3. OCR fallback via pytesseract/pdf2image, if enabled
     """
     if not os.path.exists(pdf_path):
         raise FileNotFoundError(f"PDF not found: {pdf_path}")
 
-    text = _extract_text_pymupdf(pdf_path)
+    text = ""
+    last_err = None
 
-    if len(text.strip()) < MIN_EXTRACTED_CHARS and ENABLE_OCR_FALLBACK:
-        ocr_text = _extract_text_ocr(pdf_path, lang=OCR_LANG)
-        return ocr_text
+    try:
+        text = _extract_text_pymupdf(pdf_path)
+    except Exception as e:
+        last_err = e
+
+    if not text.strip():
+        try:
+            text = _extract_text_pdfplumber(pdf_path)
+        except Exception as e:
+            last_err = e
+
+    if not text.strip() and ENABLE_OCR_FALLBACK:
+        try:
+            text = _extract_text_ocr(pdf_path, lang=OCR_LANG)
+        except Exception as e:
+            last_err = e
+
+    if not text.strip():
+        message = "No text extracted from the PDF using any available backend."
+        if last_err is not None:
+            message += f" Last backend error: {last_err}"
+        raise RuntimeError(message)
 
     return text
 
