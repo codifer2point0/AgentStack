@@ -33,6 +33,7 @@ class TxtBotAgent:
 
         if t.startswith("/ask"):
             q = t.split(" ", 1)[1].strip() if " " in t else ""
+            print('TxtBotAgent /ask q=', repr(q))
             if not q:
                 return normalize_text_response(envelope(agent="TxtBotAgent", ok=False, kind="missing_arg", message="Missing question for /ask. Example: /ask What is the invoice total?"))
             if TxtBot is None:
@@ -41,6 +42,52 @@ class TxtBotAgent:
                 return TxtBot().ask(q)
             except Exception as e:
                 return normalize_text_response(envelope(agent="TxtBotAgent", ok=False, kind="backend_error", message=f"ask failed ({e})"))
+
+        if t.startswith("/guide"):
+            arg = t.split(" ", 1)[1].strip() if " " in t else ""
+            if not arg:
+                return normalize_text_response(envelope(agent="TxtBotAgent", ok=False, kind="missing_arg", message="Missing topic for /guide. Example: /guide onboarding"))
+            if TxtBot is None:
+                return "TxtBotAgent: TxtBot backend is not installed."
+            try:
+                return TxtBot().build_guide(arg)
+            except Exception as e:
+                return normalize_text_response(envelope(agent="TxtBotAgent", ok=False, kind="backend_error", message=f"guide failed ({e})"))
+
+        if t.startswith("/chem"):
+            arg = t.split(" ", 1)[1].strip() if " " in t else ""
+            if not arg:
+                return normalize_text_response(envelope(agent="TxtBotAgent", ok=False, kind="missing_arg", message="Missing topic for /chem. Example: /chem onboarding"))
+            if TxtBot is None:
+                return "TxtBotAgent: TxtBot backend is not installed."
+            try:
+                return TxtBot().build_chemistry(arg)
+            except Exception as e:
+                return normalize_text_response(envelope(agent="TxtBotAgent", ok=False, kind="backend_error", message=f"chem failed ({e})"))
+
+        if t.startswith("/dia"):
+            parts = t.split(" ", 1)[1].strip().split(" ") if " " in t else [""]
+            topic = parts[0] if parts else ""
+            kind = parts[1] if len(parts) > 1 else "flowchart"
+            if not topic:
+                return normalize_text_response(envelope(agent="TxtBotAgent", ok=False, kind="missing_arg", message="Missing topic for /dia. Example: /dia onboarding flowchart"))
+            if TxtBot is None:
+                return "TxtBotAgent: TxtBot backend is not installed."
+            try:
+                return TxtBot().build_diagram(topic, kind)
+            except Exception as e:
+                return normalize_text_response(envelope(agent="TxtBotAgent", ok=False, kind="backend_error", message=f"diagram failed ({e})"))
+
+        if t.startswith("/checklist"):
+            arg = t.split(" ", 1)[1].strip() if " " in t else ""
+            if not arg:
+                return normalize_text_response(envelope(agent="TxtBotAgent", ok=False, kind="missing_arg", message="Missing topic for /checklist. Example: /checklist employee onboarding"))
+            if TxtBot is None:
+                return "TxtBotAgent: TxtBot backend is not installed."
+            try:
+                return TxtBot().build_checklist(arg)
+            except Exception as e:
+                return normalize_text_response(envelope(agent="TxtBotAgent", ok=False, kind="backend_error", message=f"checklist failed ({e})"))
 
         if t.startswith("/"):
             if t.startswith("/status"):

@@ -1,7 +1,7 @@
 # Ollama Configuration
 OLLAMA_URL = "http://localhost:11434"
 
-DEFAULT_MODEL = "llama3"
+DEFAULT_MODEL = "llama3.2"
 # Uses the Ollama model served from docker container (GPU-accelerated)
 
 

@@ -488,7 +488,7 @@ def route_message(text: str) -> str:
                     lambda: ToolRouterAgent().run(t),
                     {"selected_agent": "ToolRouterAgent", "selection_reason": "explicit"},
                 )
-        elif tl.startswith("/ingest") or tl.startswith("/ask "):
+        elif tl.startswith("/ingest") or tl.startswith("/ask ") or tl.startswith("/guide") or tl.startswith("/chem") or tl.startswith("/dia") or tl.startswith("/checklist") or tl.startswith("/status") or tl.startswith("/clear"):
             from agents.specialty_txtbot_agent import TxtBotAgent
 
             resp = _run_with_meta(

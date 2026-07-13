@@ -266,6 +266,9 @@ class TxtBot:
             on_chunk=on_chunk,
         )
 
+    def build_checklist(self, topic: str) -> str:
+        return self._get_builder().build_checklist(topic)
+        
     def status(self) -> str:
         st = self.store.stats()
         return json.dumps(st, indent=2)
@@ -286,6 +289,7 @@ TxtBot commands:
   /ask <question>       Ask a question about the ingested files
   /status               Show ingestion stats
   /clear                Clear stored document chunks
+  /checklist <topic>    Build a step-by-step employee checklist for the topic
   /quit                 Exit
 
 Tip: If you type without /, it is treated as /ask.
@@ -324,6 +328,11 @@ def main():
                     continue
                 if cmd == "/clear":
                     print(bot.clear())
+                    continue
+                if cmd == "/checklist":
+                    topic = arg or "employee onboarding"
+                    print("TxtBot: generating checklist...")
+                    print(bot.build_checklist(topic))
                     continue
 
                 print("Unknown command. Type /help")
