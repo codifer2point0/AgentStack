@@ -89,6 +89,56 @@ class TxtBotAgent:
             except Exception as e:
                 return normalize_text_response(envelope(agent="TxtBotAgent", ok=False, kind="backend_error", message=f"checklist failed ({e})"))
 
+        if t.startswith("/compile"):
+            """Compile a consolidated, cadence-grouped Daily Task List from the
+            ingested work-instruction .txt files. Runs TxtBot/compile_daily_tasks.py
+            (dedicated store + latest-revision dedup + per-cadence grounded Ollama synthesis).
+            Output: TxtBot/guides/daily_task_list.md"""
+            import subprocess
+
+            script = os.path.join(_REPO_ROOT, "TxtBot", "compile_daily_tasks.py")
+            if not os.path.exists(script):
+                return normalize_text_response(envelope(agent="TxtBotAgent", ok=False, kind="missing_file",
+                                                        message=f"compile script not found: {script}"))
+            try:
+                proc = subprocess.run([sys.executable, script], capture_output=True, text=True, timeout=600,
+                                      cwd=_REPO_ROOT)
+                if proc.returncode != 0:
+                    return normalize_text_response(envelope(agent="TxtBotAgent", ok=False, kind="backend_error",
+                                                            message=f"compile failed (rc={proc.returncode}): {proc.stderr[-1500:]}"))
+                out_path = os.path.join(_REPO_ROOT, "TxtBot", "guides", "daily_task_list.md")
+                return normalize_text_response(envelope(agent="TxtBotAgent", ok=True, kind="compiled",
+                                                        message=f"Compiled daily task list -> {out_path}",
+                                                        data={"log": proc.stdout[-1500:]}))
+            except Exception as e:
+                return normalize_text_response(envelope(agent="TxtBotAgent", ok=False, kind="backend_error",
+                                                        message=f"compile failed ({e})"))
+
+        if t.startswith("/dailychecklist"):
+            """Build a printable Daily Task Checklist (HTML + PDF) from the compiled
+            daily_task_list.md. Runs TxtBot/build_checklist.py --pdf.
+            Outputs: TxtBot/guides/daily_checklist.html and .pdf"""
+            import subprocess
+
+            script = os.path.join(_REPO_ROOT, "TxtBot", "build_checklist.py")
+            if not os.path.exists(script):
+                return normalize_text_response(envelope(agent="TxtBotAgent", ok=False, kind="missing_file",
+                                                        message=f"checklist script not found: {script}"))
+            try:
+                proc = subprocess.run([sys.executable, script, "--pdf"], capture_output=True, text=True,
+                                      timeout=300, cwd=_REPO_ROOT)
+                if proc.returncode != 0:
+                    return normalize_text_response(envelope(agent="TxtBotAgent", ok=False, kind="backend_error",
+                                                            message=f"checklist failed (rc={proc.returncode}): {proc.stderr[-1500:]}"))
+                out_html = os.path.join(_REPO_ROOT, "TxtBot", "guides", "daily_checklist.html")
+                out_pdf = os.path.join(_REPO_ROOT, "TxtBot", "guides", "daily_checklist.pdf")
+                return normalize_text_response(envelope(agent="TxtBotAgent", ok=True, kind="checklist_built",
+                                                        message=f"Built printable checklist -> {out_pdf}",
+                                                        data={"html": out_html, "log": proc.stdout[-1200:]}))
+            except Exception as e:
+                return normalize_text_response(envelope(agent="TxtBotAgent", ok=False, kind="backend_error",
+                                                        message=f"checklist failed ({e})"))
+
         if t.startswith("/"):
             if t.startswith("/status"):
                 if TxtBot is None:
