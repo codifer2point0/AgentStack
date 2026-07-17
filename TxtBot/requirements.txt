@@ -1,6 +1,8 @@
 requests
 pymupdf
+pypdf
+pdfplumber
 pytesseract
 Pillow
 pdf2image
-
+fpdf2
